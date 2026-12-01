@@ -6,6 +6,7 @@
 #include <glm/gtc/matrix_transform.hpp> 
 #include <glm/gtc/type_ptr.hpp>
 
+#include "shader_s.h" // Classe Shader: legge shader.vs/.fs, compila, linka e fornisce use() e i setter delle uniform [Example_17, Slide 05 - Encapsulating Shaders]
 #include <iostream>
 #include <vector>
 #include <cmath> // [Example_06]
@@ -93,26 +94,8 @@ std::vector<Collectible> items = {
     { glm::vec2(1.85f,  0.45f), 0.24f, 5.5f, glm::vec4(1.00f, 0.72f, 0.20f, 1.0f), false, false }  // cerchio vicino al rettangolo centrale
 };
 
-// Definizione vertex shader e fragment shader interni al main.cpp (Non riesce a riconoscere la chiamata a file esterni)
-// Vertex shader in GLSL: riceve l'attributo posizione (location = 0) e porta il vertice in clip space [Slide 04.2 - pagina 50, Slide 06 - pagina 29]
-const char* vertexShaderSource = "#version 330 core\n"
-"layout (location = 0) in vec3 aPos;\n"
-"uniform mat4 transform;\n"
-"uniform mat4 view;\n"
-"uniform mat4 projection;\n"
-"void main()\n"
-"{\n"
-"   gl_Position = projection * view * transform * vec4(aPos, 1.0);\n"
-"}\0";
-
-// Fragment shader in GLSL: scrive il colore finale RGBA del fragment tramite una uniform globale [Slide 04.2 - pagina 56, Slide 05 - pagina 20]
-const char* fragmentShaderSource = "#version 330 core\n"
-"out vec4 FragColor;\n"
-"uniform vec4 ourColor;\n"
-"void main()\n"
-"{\n"
-"   FragColor = ourColor;\n"
-"}\n\0";
+// Gli shader non sono più stringhe dentro il main.cpp: 
+// sono nei file esterni shader.vs (vertex) e shader.fs (fragment), letti dalla classe Shader [Example_17, Slide 05 - Encapsulating Shaders]
 
 int main()
 {
@@ -144,46 +127,10 @@ int main()
         return -1;
     }
 
-    // [Example_03, Slide 04.2 - pagina 54-55]
-    // vertex shader
-    unsigned int vertexShader = glCreateShader(GL_VERTEX_SHADER);
-    glShaderSource(vertexShader, 1, &vertexShaderSource, NULL);
-    glCompileShader(vertexShader);
-    // check for shader compile errors
-    int success;
-    char infoLog[512];
-    glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &success);
-    if (!success)
-    {
-        glGetShaderInfoLog(vertexShader, 512, NULL, infoLog);
-        std::cout << "ERROR::SHADER::VERTEX::COMPILATION_FAILED\n" << infoLog << std::endl;
-    }
-    // fragment shader
-    unsigned int fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(fragmentShader, 1, &fragmentShaderSource, NULL);
-    glCompileShader(fragmentShader);
-    // check for shader compile errors
-    glGetShaderiv(fragmentShader, GL_COMPILE_STATUS, &success);
-    if (!success)
-    {
-        glGetShaderInfoLog(fragmentShader, 512, NULL, infoLog);
-        std::cout << "ERROR::SHADER::FRAGMENT::COMPILATION_FAILED\n" << infoLog << std::endl;
-    }
-    // link shaders in un unico shader program object [Example_03, Slide 04.2 - pagina 59-61]
-    unsigned int shaderProgram = glCreateProgram();
-    glAttachShader(shaderProgram, vertexShader);
-    glAttachShader(shaderProgram, fragmentShader);
-    glLinkProgram(shaderProgram);
-    // check for linking errors
-    glGetProgramiv(shaderProgram, GL_LINK_STATUS, &success);
-    if (!success)
-    {
-        glGetProgramInfoLog(shaderProgram, 512, NULL, infoLog);
-        std::cout << "ERROR::SHADER::PROGRAM::LINKING_FAILED\n" << infoLog << std::endl;
-    }
-    // Elimina i singoli shader object dopo il linking perché non più necessari [Example_03, Slide 04.2 - pagina 62]
-    glDeleteShader(vertexShader);
-    glDeleteShader(fragmentShader);
+    // Crea lo shader program da file esterni: il costruttore legge i sorgenti con ifstream/stringstream, compila vertex e fragment shader, li linka,
+    // controlla gli errori ed elimina gli shader object. Sostituisce tutto il codice manuale di [Example_03, Slide 04.2 - pagina 54-62]
+    // I percorsi sono relativi alla working directory dell'eseguibile [Example_17, Slide 05 - Encapsulating Shaders]
+    Shader ourShader("shader.vs", "shader.fs");
 
     // set up vertex data (and buffer(s)) and configure vertex attributes: quad unitario con EBO per evitare vertici duplicati [Example_04, Slide 04.2 - pagina 79-82]
     float vertices[] = {
@@ -217,11 +164,12 @@ int main()
     glm::mat4 projection = glm::ortho(-WORLD_HALF_W, WORLD_HALF_W, -WORLD_HALF_H, WORLD_HALF_H, -1.0f, 1.0f);
     glm::mat4 view = glm::mat4(1.0f);
 
-    // Recupera le location delle uniform prima del loop per evitarne la ricerca a ogni frame [Example_06, Example_11, Slide 05 - pagina 21]
-    unsigned int transformLoc = glGetUniformLocation(shaderProgram, "transform");
-    unsigned int viewLoc = glGetUniformLocation(shaderProgram, "view");
-    unsigned int projLoc = glGetUniformLocation(shaderProgram, "projection");
-    unsigned int colorLoc = glGetUniformLocation(shaderProgram, "ourColor");
+    // Lo shader va attivato PRIMA di aggiornare le uniform [Slide 05 - Uniforms]
+    // projection e view vengono inviate una sola volta fuori dal loop perché non cambiano mai (camera fissa).
+    // In Example_17 la projection è inviata allo stesso modo, mentre la view è nel loop perché lì la camera si muove [Example_17, Slide 06 - Coordinate Systems]
+    ourShader.use();
+    ourShader.setMat4("projection", projection);
+    ourShader.setMat4("view", view);
 
     // render loop: disegna continuamente i frame finché non viene richiesta la chiusura della finestra [Example_00, Example_02, Slide 04.2 - pagina 19]
     while (!glfwWindowShouldClose(window))
@@ -238,17 +186,19 @@ int main()
         glClearColor(0.12f, 0.12f, 0.13f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
-        // Attiva lo shader program, invia view e projection e associa il VAO prima delle draw call [Example_04, Example_13, Slide 04.2 - pagina 76]
-        glUseProgram(shaderProgram);
-        glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
-        glUniformMatrix4fv(projLoc, 1, GL_FALSE, glm::value_ptr(projection));
+        // Riattiva lo shader program e associa il VAO prima delle draw call; 
+        // view e projection sono già state inviate prima del loop [Example_17, Example_04, Slide 04.2 - pagina 76]
+        ourShader.use();
         glBindVertexArray(VAO);
 
         // Pavimento della stanza: parte sempre dalla matrice identità prima di applicare la scala [Example_11, Slide 06 - pagina 7]
         glm::mat4 model = glm::mat4(1.0f);
         model = glm::scale(model, glm::vec3(6.4f, 7.2f, 1.0f));
-        glUniformMatrix4fv(transformLoc, 1, GL_FALSE, glm::value_ptr(model));
-        glUniform4fv(colorLoc, 1, glm::value_ptr(glm::vec4(0.24f, 0.23f, 0.22f, 1.0f)));
+        // Invia le uniform tramite i setter della classe Shader (al posto di glGetUniformLocation + glUniformMatrix4fv/glUniform4fv):
+        // "transform" è la model matrix che porta il quad dal local space al world space, "ourColor" è la uniform vec4 letta dal fragment shader.
+        // Nel vertex shader: clip = projection * view * transform * vec4(aPos, 1.0) [Example_17 (setMat4 "model"), Slide 05 - Uniforms, Slide 06 - Coordinate Systems]
+        ourShader.setMat4("transform", model);
+        ourShader.setVec4("ourColor", glm::vec4(0.24f, 0.23f, 0.22f, 1.0f));
         glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0); // Disegna i 6 indici (2 triangoli) salvati nell'EBO del VAO [Example_04, Slide 04.2 - pagina 84]
 
         // Blocchi statici della piantina: trasla al centro del blocco e scala alle sue dimensioni [Example_11, Slide 06 - pagina 10-11]
@@ -257,8 +207,8 @@ int main()
             model = glm::mat4(1.0f);
             model = glm::translate(model, glm::vec3(block.center.x, block.center.y, 0.0f));
             model = glm::scale(model, glm::vec3(block.size.x, block.size.y, 1.0f));
-            glUniformMatrix4fv(transformLoc, 1, GL_FALSE, glm::value_ptr(model));
-            glUniform4fv(colorLoc, 1, glm::value_ptr(block.color));
+            ourShader.setMat4("transform", model);
+            ourShader.setVec4("ourColor", block.color);
             glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
         }
 
@@ -266,8 +216,8 @@ int main()
         model = glm::mat4(1.0f);
         model = glm::translate(model, glm::vec3(hearthPos.x, hearthPos.y, 0.0f));
         model = glm::scale(model, glm::vec3(hearthSize, hearthSize, 1.0f));
-        glUniformMatrix4fv(transformLoc, 1, GL_FALSE, glm::value_ptr(model));
-        glUniform4fv(colorLoc, 1, glm::value_ptr(glm::vec4(0.38f, 0.35f, 0.33f, 1.0f)));
+        ourShader.setMat4("transform", model);
+        ourShader.setVec4("ourColor", glm::vec4(0.38f, 0.35f, 0.33f, 1.0f));
         glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 
         // Calcifer animato: usa glfwGetTime() e sin() per far pulsare la scala nel tempo [Example_06, Example_11, Slide 05 - pagina 22]
@@ -276,8 +226,8 @@ int main()
         model = glm::mat4(1.0f);
         model = glm::translate(model, glm::vec3(hearthPos.x, hearthPos.y, 0.0f));
         model = glm::scale(model, glm::vec3(calciferBaseSize * pulse * feedBoost, calciferBaseSize * pulse * feedBoost, 1.0f));
-        glUniformMatrix4fv(transformLoc, 1, GL_FALSE, glm::value_ptr(model));
-        glUniform4fv(colorLoc, 1, glm::value_ptr(glm::vec4(1.0f, 0.42f, 0.08f, 1.0f)));
+        ourShader.setMat4("transform", model);
+		ourShader.setVec4("ourColor", glm::vec4(1.0f, 0.42f, 0.08f, 1.0f));
         glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 
         // Oggetti raccoglibili: applica traslazione (con fluttuazione), rotazione su Z nel tempo e scala [Example_11, Example_12, Slide 06 - pagina 14]
@@ -300,8 +250,8 @@ int main()
             model = glm::translate(model, glm::vec3(drawPos.x, drawPos.y + floatOffset, 0.0f));
             model = glm::rotate(model, currentFrame * 2.0f + items[i].phase, glm::vec3(0.0f, 0.0f, 1.0f));
             model = glm::scale(model, glm::vec3(items[i].baseScale * scaleMult, items[i].baseScale * scaleMult, 1.0f));
-            glUniformMatrix4fv(transformLoc, 1, GL_FALSE, glm::value_ptr(model));
-            glUniform4fv(colorLoc, 1, glm::value_ptr(items[i].color));
+			ourShader.setMat4("transform", model);
+			ourShader.setVec4("ourColor", items[i].color);
             glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
         }
 
@@ -309,8 +259,8 @@ int main()
         model = glm::mat4(1.0f);
         model = glm::translate(model, glm::vec3(playerPos.x, playerPos.y, 0.0f));
         model = glm::scale(model, glm::vec3(playerSize, playerSize, 1.0f));
-        glUniformMatrix4fv(transformLoc, 1, GL_FALSE, glm::value_ptr(model));
-        glUniform4fv(colorLoc, 1, glm::value_ptr(glm::vec4(0.25f, 0.70f, 0.95f, 1.0f)));
+		ourShader.setMat4("transform", model);
+		ourShader.setVec4("ourColor", glm::vec4(0.25f, 0.70f, 0.95f, 1.0f));
         glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 
         // glfw: swap buffers per evitare flickering (double buffer) e poll events per elaborare gli eventi di input [Example_00, Slide 04.2 - pagina 21-22]
@@ -322,7 +272,9 @@ int main()
     glDeleteVertexArrays(1, &VAO);
     glDeleteBuffers(1, &VBO);
     glDeleteBuffers(1, &EBO);
-    glDeleteProgram(shaderProgram);
+    // Elimina lo shader program tramite l'ID della classe Shader; 
+    // Example_17 non lo fa (lascia pulire al sistema), ma è una buona pratica [Example_04, Slide 04.2 - pagina 23]
+    glDeleteProgram(ourShader.ID);
 
     // glfw: terminate, clearing all previously allocated GLFW resources [Example_00, Slide 04.2 - pagina 23]
     glfwTerminate();
