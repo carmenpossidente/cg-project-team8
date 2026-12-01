@@ -335,15 +335,22 @@ void processInput(GLFWwindow* window)
         glfwSetWindowShouldClose(window, true);
 
     // Comandi di movimento del giocatore WASD [Example_01, Example_17, Slide 06 - pagina 58]
-    float velocity = playerSpeed * deltaTime;
+    // Movimento normalizzato per evitare velocità diagonale maggiore di quella orizzontale/verticale
+    glm::vec2 moveDir(0.0f);
     if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
-        playerPos.y += velocity;
+        moveDir.y += 1.0f;
     if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
-        playerPos.y -= velocity;
+        moveDir.y -= 1.0f;
     if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
-        playerPos.x -= velocity;
+        moveDir.x -= 1.0f;
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
-        playerPos.x += velocity;
+        moveDir.x += 1.0f;
+
+    if (glm::length(moveDir) > 0.0f)
+    {
+        moveDir = glm::normalize(moveDir);
+        playerPos += moveDir * playerSpeed * deltaTime;
+    }
 
     // Si usa SPACE per raccogliere e depositare un oggetto (basta cliccarlo una sola volta)
     bool spaceDown = (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS);
