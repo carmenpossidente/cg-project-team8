@@ -12,13 +12,13 @@
 #include <vector>
 #include <cmath> // [Example_06]
 
-void framebuffer_size_callback(GLFWwindow* window, int width, int height);
+void framebuffer_size_callback(GLFWwindow * window, int width, int height);
 void processInput(GLFWwindow* window);
 
 // Funzioni di interazione per prossimità (World Space) 
-void handleSpaceAction(); 
-bool tryPickupProximity(); 
-bool tryFeedProximity(); 
+void handleSpaceAction();
+bool tryPickupProximity();
+bool tryFeedProximity();
 void updateNearbyItem();
 
 // Dimensioni finestra in coordinate schermo
@@ -147,14 +147,14 @@ int main()
     Shader ourShader("shader.vs", "shader.fs");
 
     // Quad unitario: Posizione (3 float) + Coord. Texture (2 float) [Slide 05 - p. 42] 
-    float vertices[] = { 
-    // Posizioni (x, y, z)      // Coord. Texture (s, t) 
-    0.5f, 0.5f, 0.0f,           1.0f, 1.0f, // In alto a destra 
-    0.5f, -0.5f, 0.0f,          1.0f, 0.0f, // In basso a destra 
-    -0.5f, -0.5f, 0.0f,         0.0f, 0.0f, // In basso a sinistra 
-    -0.5f, 0.5f, 0.0f,          0.0f, 1.0f // In alto a sinistra 
+    float vertices[] = {
+        // Posizioni (x, y, z)      // Coord. Texture (s, t) 
+        0.5f, 0.5f, 0.0f,           1.0f, 1.0f, // In alto a destra 
+        0.5f, -0.5f, 0.0f,          1.0f, 0.0f, // In basso a destra 
+        -0.5f, -0.5f, 0.0f,         0.0f, 0.0f, // In basso a sinistra 
+        -0.5f, 0.5f, 0.0f,          0.0f, 1.0f // In alto a sinistra 
     };
-    
+
     unsigned int indices[] = { // note that we start from 0! [Example_04]
         0, 1, 3, // first Triangle
         1, 2, 3  // second Triangle
@@ -174,11 +174,11 @@ int main()
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW); // Copia gli indici nel target GL_ELEMENT_ARRAY_BUFFER salvato nel VAO [Example_04, Slide 04.2 - pagina 83, 86]
 
     // Attributo 0: Posizione (3 float, stride 5\*float, offset 0) [Slide 04.2 / 05] 
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0); 
-    glEnableVertexAttribArray(0); 
-    
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+
     // Attributo 1: Coordinate di Texture (2 float, stride 5\*float, offset 3\*float) [Slide 05 - p. 43] 
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float))); 
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
     glEnableVertexAttribArray(1);
 
     // Proiezione ortografica con frustum box per la vista dall'alto e view identità (camera zenitale fissa) [Slide 06 - pagina 24]
@@ -431,29 +431,42 @@ void processInput(GLFWwindow* window)
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
         glfwSetWindowShouldClose(window, true);
 
-    // Movimento WASD del giocatore
+    // 1. Calcolo direzione dai tasti WASD
     glm::vec2 moveDir(0.0f);
     if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) moveDir.y += 1.0f;
     if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) moveDir.y -= 1.0f;
     if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) moveDir.x -= 1.0f;
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) moveDir.x += 1.0f;
 
-    if (glm::length(moveDir) > 0.0f) {
-        moveDir = glm::normalize(moveDir);
-        playerPos += moveDir * playerSpeed * deltaTime;
+    if (glm::length(moveDir) > 0.0f)
+    {
+        moveDir = glm::normalize(moveDir); // Normalizzazione vettore
+        glm::vec2 nextPos = playerPos + moveDir * playerSpeed * deltaTime;
+
+        // 2. COLLISIONE CON I 4 MURI DELLA STANZA (allineati ai muri in roomBlocks + raggio giocatore)
+        float halfPlayer = playerSize * 0.5f;
+        float minX = -3.055f + halfPlayer; // muro sinistro: center.x (-3.18) + halfW (0.125) = -3.055
+        float maxX = 3.055f - halfPlayer; // muro destro:   center.x ( 3.18) - halfW (0.125) =  3.055
+        float minY = -3.425f + halfPlayer; // muro basso:    center.y (-3.55) + halfH (0.125) = -3.425
+        float maxY = 3.425f - halfPlayer; // muro alto:     center.y ( 3.55) - halfH (0.125) =  3.425
+
+        nextPos.x = glm::clamp(nextPos.x, minX, maxX);
+        nextPos.y = glm::clamp(nextPos.y, minY, maxY);
+
+        playerPos = nextPos;
     }
 
-    // Pressione del tasto SPAZIO per raccogliere o nutrire Calcifer
+    // Pressione del tasto SPAZIO per raccogliere oggetti o nutrire Calcifer
+    static bool spacePressedLastFrame = false;
     bool spaceDown = (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS);
     if (spaceDown && !spacePressedLastFrame) {
         handleSpaceAction();
     }
     spacePressedLastFrame = spaceDown;
 
-    // Aggiorna l'oggetto evidenziato in base alla posizione del personaggio 
+    // Aggiorna l'evidenziazione dell'oggetto vicino
     updateNearbyItem();
 }
-
 // glfw: whenever the window size changed (by OS or user resize) this callback function executes [Example_00, Slide 04.2 - pagina 18]
 void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
