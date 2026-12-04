@@ -44,4 +44,9 @@
       <Filter>File di origine</Filter>
     </None>
   </ItemGroup>
+  <ItemGroup>
+    <Image Include="calcifer.png">
+      <Filter>File di origine</Filter>
+    </Image>
+  </ItemGroup>
 </Project>

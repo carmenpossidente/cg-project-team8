@@ -1,8 +1,8 @@
 #version 330 core
 layout (location = 0) in vec3 aPos;
-layout (location = 1) in vec2 aTexCoord;
+layout (location = 1) in vec2 aTexCoord; // Riceve le coord. texture dall'attributo 1 [Slide 05]
 
-out vec2 TexCoord;
+out vec2 TexCoord; // Invia al Fragment Shader [Slide 05]
 
 uniform mat4 transform;
 uniform mat4 view;
