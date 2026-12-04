@@ -14,11 +14,12 @@
 
 void framebuffer_size_callback(GLFWwindow* window, int width, int height);
 void processInput(GLFWwindow* window);
-void mouse_callback(GLFWwindow* window, double xposIn, double yposIn); // Traccia il cursore per l'hover [Slide 06] 
+
 // Funzioni di interazione per prossimità (World Space) 
 void handleSpaceAction(); 
 bool tryPickupProximity(); 
 bool tryFeedProximity(); 
+void updateNearbyItem();
 
 // Dimensioni finestra in coordinate schermo
 const unsigned int SCR_WIDTH = 800;
@@ -33,17 +34,7 @@ float deltaTime = 0.0f;
 float lastFrame = 0.0f;
 bool spacePressedLastFrame = false;
 
-// Dimensioni correnti della finestra: aggiornate in framebuffer_size_callback e usate per convertire il cursore in coordinate mondo
-int windowWidth = static_cast<int>(SCR_WIDTH);
-int windowHeight = static_cast<int>(SCR_HEIGHT);
-
-// Posizione del cursore in coordinate schermo, aggiornata da mouse_callback (stessa idea di xpos/ypos in mouse_callback)
-// [Appunti Modulo 06 §4 "Mouse Look Around"; Example/Slide: da completare]
-float mouseX = SCR_WIDTH / 2.0f;
-float mouseY = SCR_HEIGHT / 2.0f;
-// Stato del tasto sinistro al frame precedente: stesso schema di spacePressedLastFrame per reagire a un solo click
-bool mousePressedLastFrame = false;
-// Indice dell'oggetto sotto il cursore (-1 = nessuno)
+// Indice dell'oggetto più vicino al giocatore, entro il raggio di interazione (-1 = nessuno)
 int hoveredItemIndex = -1;
 
 struct RoomBlock {
@@ -142,9 +133,6 @@ int main()
     glfwMakeContextCurrent(window);
     // Registra la callback per aggiornare il viewport quando cambia la dimensione della finestra [Example_00, Slide 04.2 - pagina 17-18]
     glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
-    // Registra la callback del cursore con lo stesso schema di framebuffer_size_callback [Appunti Modulo 06 §4 "Mouse Look Around"; Example/Slide: da completare]
-    // NON si usa glfwSetInputMode(..., GLFW_CURSOR_DISABLED) degli appunti: serve il cursore visibile per cliccare sugli oggetti
-    glfwSetCursorPosCallback(window, mouse_callback);
 
     // glad: carica i puntatori a funzione OpenGL a runtime prima di chiamare funzioni gl* [Example_00, Slide 04.2 - pagina 14]
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
@@ -239,6 +227,7 @@ int main()
     // render loop: disegna continuamente i frame finché non viene richiesta la chiusura della finestra [Example_00, Example_02, Slide 04.2 - pagina 19]
     while (!glfwWindowShouldClose(window))
     {
+
         // Aggiorna deltaTime tra frame corrente e precedente per movimenti uniformi su qualsiasi hardware [Example_17, Slide 06 - pagina 57-58]
         float currentFrame = static_cast<float>(glfwGetTime());
         deltaTime = currentFrame - lastFrame;
@@ -323,7 +312,7 @@ int main()
             }
             else if (static_cast<int>(i) == hoveredItemIndex)
             {
-                // Evidenzia l'oggetto sotto il cursore con una scala maggiore e un colore piu' chiaro (feedback del mouse) [Slide 06 - pagina 10-11]
+                // Evidenzia l'oggetto vicino al giocatore con una scala maggiore e un colore più chiaro
                 scaleMult = 1.35f;
                 itemColor = glm::vec4(1.0f, 0.95f, 0.6f, 1.0f);
             }
@@ -363,15 +352,18 @@ int main()
     return 0;
 }
 
-// Raccoglie l'oggetto se il giocatore si trova sufficientemente vicino
-bool tryPickupProximity() {
-    if (carriedItemIndex != -1) return false; // Ha già un oggetto in mano
+// Raccoglie l'oggetto se il personaggio e' vicino (World Space)
+bool tryPickupProximity()
+{
+    if (carriedItemIndex != -1) return false; // Ha gia' un oggetto in mano
 
-    for (size_t i = 0; i < items.size(); i++) {
-        if (!items[i].collected && !items[i].fedToCalcifer) {
-            // Calcola la distanza tra il giocatore e l'oggetto
-            float dist = glm::length(playerPos - items[i].pos);
-            if (dist < 0.6f) { // Se è a portata del personaggio
+    for (size_t i = 0; i < items.size(); i++)
+    {
+        if (!items[i].collected && !items[i].fedToCalcifer)
+        {
+            float dist = glm::length(playerPos - items[i].pos); // Distanza tra vettori [Slide 06]
+            if (dist < 0.6f)
+            {
                 carriedItemIndex = static_cast<int>(i);
                 items[i].collected = true;
                 std::cout << "Raccolto oggetto #" << i << std::endl;
@@ -382,13 +374,14 @@ bool tryPickupProximity() {
     return false;
 }
 
-// Nutre Calcifer se il giocatore è vicino al caminetto
-bool tryFeedProximity() {
-    if (carriedItemIndex == -1) return false; // Non ha oggetti da consegnare
+// Nutre Calcifer se il personaggio e' vicino al caminetto
+bool tryFeedProximity()
+{
+    if (carriedItemIndex == -1) return false;
 
-    // Calcola la distanza tra il giocatore e Calcifer
-    float distCalcifer = glm::length(playerPos - hearthPos);
-    if (distCalcifer < 0.8f) { // Se è vicino al caminetto
+    float distCalcifer = glm::length(playerPos - hearthPos); // Distanza da Calcifer [Slide 06]
+    if (distCalcifer < 0.8f)
+    {
         items[carriedItemIndex].fedToCalcifer = true;
         carriedItemIndex = -1;
         fedCount++;
@@ -398,22 +391,38 @@ bool tryFeedProximity() {
     return false;
 }
 
-// Esegue l'azione quando si preme SPAZIO
-void handleSpaceAction() {
+// Gestisce l'azione quando si preme SPAZIO
+void handleSpaceAction()
+{
     if (carriedItemIndex != -1) {
-        tryFeedProximity();    // Se trasporta un oggetto -> nutre Calcifer
+        tryFeedProximity();   // Se ha un oggetto -> nutre Calcifer
     }
     else {
-        tryPickupProximity();  // Se ha le mani libere -> raccoglie un oggetto vicino
+        tryPickupProximity(); // Se ha le mani libere -> raccoglie oggetto vicino
     }
 }
 
-// Callback del cursore (salva solo la posizione)
-// [Appunti Modulo 06 §4 "Mouse Look Around" - mouse_callback con xposIn/yposIn e static_cast<float>; Example/Slide: da completare]
-void mouse_callback(GLFWwindow* window, double xposIn, double yposIn)
+// Evidenzia l'oggetto piu' vicino al personaggio
+void updateNearbyItem()
 {
-    mouseX = static_cast<float>(xposIn);
-    mouseY = static_cast<float>(yposIn);
+    hoveredItemIndex = -1;
+    float time = static_cast<float>(glfwGetTime());
+    float minDistance = 0.6f;
+
+    for (size_t i = 0; i < items.size(); i++)
+    {
+        if (items[i].collected || items[i].fedToCalcifer)
+            continue;
+
+        glm::vec2 drawPos = items[i].pos + glm::vec2(0.0f, itemFloatOffset(items[i], time));
+        float dist = glm::length(playerPos - drawPos);
+
+        if (dist < minDistance)
+        {
+            minDistance = dist;
+            hoveredItemIndex = static_cast<int>(i); // Oggetto evidenziato
+        }
+    }
 }
 
 // process all input: query GLFW whether relevant keys are pressed/released this frame and react accordingly [Example_01]
@@ -440,6 +449,9 @@ void processInput(GLFWwindow* window)
         handleSpaceAction();
     }
     spacePressedLastFrame = spaceDown;
+
+    // Aggiorna l'oggetto evidenziato in base alla posizione del personaggio 
+    updateNearbyItem();
 }
 
 // glfw: whenever the window size changed (by OS or user resize) this callback function executes [Example_00, Slide 04.2 - pagina 18]
@@ -447,7 +459,4 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
     // Aggiorna il viewport per adattare la trasformazione da NDC a coordinate schermo [Slide 04.2 - pagina 16, 44]
     glViewport(0, 0, width, height);
-    // Salva le nuove dimensioni per far corrispondere le coordinate del cursore al viewport (screenToWorld)
-    windowWidth = width;
-    windowHeight = height;
 }
