@@ -7,7 +7,8 @@
 #include <glm/gtc/matrix_transform.hpp> 
 #include <glm/gtc/type_ptr.hpp>
 
-#include "shader_s.h" // Classe Shader: legge shader.vs/.fs, compila, linka e fornisce use() e i setter delle uniform [Example_17, Slide 05 - Encapsulating Shaders]
+// Classe Shader: legge shader.vs/.fs, compila, linka e fornisce use() e i setter delle uniform [Example_08, Slide 05 - A shader class]
+#include "shader_s.h"
 #include <iostream>
 #include <vector>
 #include <cmath> // [Example_06]
@@ -36,11 +37,11 @@ float TextWidth(const std::string& text, float scale);
 const unsigned int SCR_WIDTH = 800;
 const unsigned int SCR_HEIGHT = 600;
 
-// Semi-ampiezze del frustum ortografico in world space per la camera zenitale fissa [Slide 06 - pagina 24]
+// Semi-ampiezze del frustum ortografico in world space per la camera zenitale fissa [Slide 06 - pagina 25]
 const float WORLD_HALF_W = 5.0f;
 const float WORLD_HALF_H = 4.0f;
 
-// Variabili deltaTime e lastFrame per rendere la velocità indipendente dal frame rate [Example_17]
+// Variabili deltaTime e lastFrame per rendere la velocità indipendente dal frame rate [Example_17, Slide 06 - pagine 56-57]
 float deltaTime = 0.0f;
 float lastFrame = 0.0f;
 bool spacePressedLastFrame = false;
@@ -80,7 +81,7 @@ struct Collectible {
     bool fedToCalcifer;
 };
 
-// Fluttuazione verticale dell'oggetto [Example_06, Slide 05 - pagina 22]
+// Fluttuazione verticale dell'oggetto tramite funzione sinusoidale nel tempo [Slide 05 - pagina 21]
 inline float itemFloatOffset(const Collectible& item, float time)
 {
     return 0.08f * sin(time * 3.2f + item.phase);
@@ -99,8 +100,8 @@ std::vector<RoomBlock> roomBlocks = {
     { glm::vec2(-1.10f,  2.42f), glm::vec2(1.75f, 0.55f), glm::vec4(0.42f, 0.40f, 0.38f, 1.0f) },
     { glm::vec2(-1.55f,  0.95f), glm::vec2(0.85f, 1.45f), glm::vec4(0.44f, 0.42f, 0.40f, 1.0f) },
     { glm::vec2(-0.15f,  0.75f), glm::vec2(0.42f, 0.42f), glm::vec4(0.50f, 0.47f, 0.44f, 1.0f) }, // sedia_1 vicino al tavolo centrale
-    { glm::vec2(1.05f, -0.10f), glm::vec2(1.05f, 2.65f), glm::vec4(0.47f, 0.45f, 0.43f, 1.0f) }, // tavolo grande
-    { glm::vec2(1.85f, -0.15f), glm::vec2(0.42f, 0.42f), glm::vec4(0.50f, 0.47f, 0.44f, 1.0f) }, // sedia_2 vicino al tavolo centrale
+    { glm::vec2(1.05f, -0.10f), glm::vec2(1.05f, 2.65f), glm::vec4(0.47f, 0.45f, 0.43f, 1.0f) },  // tavolo grande
+    { glm::vec2(1.85f, -0.15f), glm::vec2(0.42f, 0.42f), glm::vec4(0.50f, 0.47f, 0.44f, 1.0f) },  // sedia_2 vicino al tavolo centrale
     { glm::vec2(-2.65f,  0.35f), glm::vec2(0.55f, 0.85f), glm::vec4(0.43f, 0.41f, 0.39f, 1.0f) }, // armadietto sinistra
     { glm::vec2(-2.70f, -0.95f), glm::vec2(0.55f, 1.15f), glm::vec4(0.43f, 0.41f, 0.39f, 1.0f) }, // scaffale sinistra
     { glm::vec2(-2.82f, -2.15f), glm::vec2(0.42f, 0.85f), glm::vec4(0.43f, 0.41f, 0.39f, 1.0f) }, // mobile sinistra
@@ -137,7 +138,7 @@ std::vector<Collectible> items = {
 };
 
 // Gli shader non sono più stringhe dentro il main.cpp: 
-// sono nei file esterni shader.vs (vertex) e shader.fs (fragment), letti dalla classe Shader [Example_17, Slide 05 - Encapsulating Shaders]
+// sono nei file esterni shader.vs (vertex) e shader.fs (fragment), letti dalla classe Shader [Example_08, Slide 05 - A shader class]
 
 int main()
 {
@@ -169,9 +170,7 @@ int main()
         return -1;
     }
 
-    // Crea lo shader program da file esterni: il costruttore legge i sorgenti con ifstream/stringstream, compila vertex e fragment shader, li linka,
-    // controlla gli errori ed elimina gli shader object. Sostituisce tutto il codice manuale di [Example_03, Slide 04.2 - pagina 54-62]
-    // I percorsi sono relativi alla working directory dell'eseguibile [Example_17, Slide 05 - Encapsulating Shaders]
+    // Crea lo shader program a partire dai file esterni shader.vs e shader.fs tramite il costruttore della classe Shader [Example_08, Slide 05 - pagine 35-42]
     Shader ourShader("shader.vs", "shader.fs");
 
     // Shader dedicato al testo (text.vs / text.fs) [Slide 9.3 - Text rendering, Shaders]
@@ -182,13 +181,13 @@ int main()
     textShader.setMat4("projection", textProjection);
     textShader.setInt("text", 0);
 
-    // Quad unitario: Posizione (3 float) + Coord. Texture (2 float) [Slide 05 - p. 42] 
+    // Quad unitario: Posizione (3 float) + Coordinate Texture (2 float) [Slide 05, p. 70]
     float vertices[] = {
         // Posizioni (x, y, z)      // Coord. Texture (s, t) 
         0.5f, 0.5f, 0.0f,           1.0f, 1.0f, // In alto a destra 
         0.5f, -0.5f, 0.0f,          1.0f, 0.0f, // In basso a destra 
         -0.5f, -0.5f, 0.0f,         0.0f, 0.0f, // In basso a sinistra 
-        -0.5f, 0.5f, 0.0f,          0.0f, 1.0f // In alto a sinistra 
+        -0.5f, 0.5f, 0.0f,          0.0f, 1.0f  // In alto a sinistra 
     };
 
     unsigned int indices[] = { // note that we start from 0! [Example_04]
@@ -196,9 +195,9 @@ int main()
         1, 2, 3  // second Triangle
     };
     unsigned int VBO, VAO, EBO;
-    glGenVertexArrays(1, &VAO); // Crea un Vertex Array Object per salvare configurazione attributi ed EBO [Example_04, Slide 04.2 - pagina 71-73]
-    glGenBuffers(1, &VBO); // Crea un Vertex Buffer Object per memorizzare i dati dei vertici nella memoria GPU [Example_04, Slide 04.2 - pagina 44-45]
-    glGenBuffers(1, &EBO); // Crea un Element Buffer Object per memorizzare gli indici di disegno [Example_04, Slide 04.2 - pagina 81]
+    glGenVertexArrays(1, &VAO); // Crea un Vertex Array Object per salvare configurazione attributi ed EBO [Slide 04.2 - pagina 71-73]
+    glGenBuffers(1, &VBO); // Crea un Vertex Buffer Object per memorizzare i dati dei vertici nella memoria GPU [Slide 04.2 - pagina 44-45]
+    glGenBuffers(1, &EBO); // Crea un Element Buffer Object per memorizzare gli indici dei vertici utilizzati nel disegno [Slide 04.2 - pagina 81-83]
 
     // bind the Vertex Array Object first, then bind and set vertex buffer(s), and then configure vertex attributes(s) [Example_04]
     glBindVertexArray(VAO);
@@ -207,56 +206,57 @@ int main()
     glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW); // Copia i vertici sul target GL_ARRAY_BUFFER per uso statico [Example_04, Slide 04.2 - pagina 46-48]
 
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW); // Copia gli indici nel target GL_ELEMENT_ARRAY_BUFFER salvato nel VAO [Example_04, Slide 04.2 - pagina 83, 86]
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);  // Copia gli indici nel target GL_ELEMENT_ARRAY_BUFFER, associato al VAO corrente [Example_04, Slide 04.2 - pagina 83]
 
-    // Attributo 0: Posizione (3 float, stride 5\*float, offset 0) [Slide 04.2 / 05] 
+    // Attributo 0: posizione (3 float), con stride di 5 float e offset 0, secondo il layout dei vertici utilizzato [Slide 04.2 - pagina 66-69; Slide 05 - pagina 70-72]
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(0);
 
-    // Attributo 1: Coordinate di Texture (2 float, stride 5\*float, offset 3\*float) [Slide 05 - p. 43] 
+    // Attributo 1: coordinate texture (2 float), con stride di 5 float e offset di 3 float; layout semplificato rispetto all'esempio della slide, che include anche il colore [Slide 05 - pagina 70-72] 
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
     glEnableVertexAttribArray(1);
 
-    // Proiezione ortografica con frustum box per la vista dall'alto e view identità (camera zenitale fissa) [Slide 06 - pagina 24]
+    // Proiezione ortografica con frustum box per la vista dall'alto e view identità (camera zenitale fissa) [Slide 06 - pagina 25]
     glm::mat4 projection = glm::ortho(-WORLD_HALF_W, WORLD_HALF_W, -WORLD_HALF_H, WORLD_HALF_H, -1.0f, 1.0f);
     glm::mat4 view = glm::mat4(1.0f);
 
     // Lo shader va attivato PRIMA di aggiornare le uniform [Slide 05 - Uniforms]
     // projection e view vengono inviate una sola volta fuori dal loop perché non cambiano mai (camera fissa).
-    // In Example_17 la projection è inviata allo stesso modo, mentre la view è nel loop perché lì la camera si muove [Example_17, Slide 06 - Coordinate Systems]
+    // In Example_17 la camera si muove e la view matrix viene aggiornata nel render loop; 
+    // in questo progetto, invece, la camera è fissa e projection e view possono essere inviate una sola volta [Example_17, Slide 06 - Walk around, pagine 54-57]
     ourShader.use();
     ourShader.setMat4("projection", projection);
     ourShader.setMat4("view", view);
 
-    // Inverte l'asse Y per allineamento coordinate OpenGL [Slide 05 - p. 55]
+    // Capovolge verticalmente l'immagine caricata per adattarla alla convenzione delle coordinate texture [Slide 05 - pagina 87]
     stbi_set_flip_vertically_on_load(true);
 
-    // Generazione e binding della texture GPU [Slide 05 - p. 37-38]
+    // Generazione e binding della texture GPU [Slide 05 - pagina 65]
     unsigned int calciferTexture;
     glGenTextures(1, &calciferTexture);
     glBindTexture(GL_TEXTURE_2D, calciferTexture);
 
-    // Parametri Wrapping e Filtering [Slide 05 - p. 26, 29, 41]
+    // Parametri di Texture Wrapping e Texture Filtering [Slide 05 - pagine 49-52, 54-60]
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-    // Caricamento immagine da disco e trasferimento a VRAM [Slide 05 - p. 36, 39, 41]
+    // Caricamento immagine da disco e trasferimento a VRAM [Slide 05 - pagina 64]
     int width, height, nrChannels;
     unsigned char* data = stbi_load("calcifer.png", &width, &height, &nrChannels, 0);
     if (data)
     {
         GLenum format = (nrChannels == 4) ? GL_RGBA : GL_RGB;
-        glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, data); // [Slide 05 - p. 39]
-        glGenerateMipmap(GL_TEXTURE_2D); // [Slide 05 - p. 41]
-        stbi_image_free(data); // [Slide 05 - p. 41]
+        glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, data); // [Slide 05 - pagina 67]
+        glGenerateMipmap(GL_TEXTURE_2D); // [Slide 05 - pagina 69]
+        stbi_image_free(data); // [Slide 05 - pagina 69]
     }
     else {
         std::cout << "Failed to load texture" << std::endl;
     }
 
-    // Abilita il Blending e gestisce la trasparenza (canale Alpha delle PNG) [Slide 04.2 - p. 15]
+    // Abilita il Blending e gestisce la trasparenza (canale Alpha delle PNG) [Slide 04.2 - pagina 40]
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
@@ -274,7 +274,7 @@ int main()
     while (!glfwWindowShouldClose(window))
     {
 
-        // Aggiorna deltaTime tra frame corrente e precedente per movimenti uniformi su qualsiasi hardware [Example_17, Slide 06 - pagina 57-58]
+        // Aggiorna deltaTime tra frame corrente e precedente per rendere il movimento indipendente dalla velocità di rendering [Example_17, Slide 06 - pagine 56-57]
         float currentFrame = static_cast<float>(glfwGetTime());
         deltaTime = currentFrame - lastFrame;
         lastFrame = currentFrame;
@@ -300,32 +300,31 @@ int main()
             }
         }
 
-        // input [Example_02]
+        // Gestione dell'input da tastiera [Example_01, Slide 04.2]
         processInput(window);
 
         // render: pulisce il color buffer con il colore impostato per evitare residui del frame precedente [Example_02, Slide 04.2 - pagina 30-31]
         glClearColor(0.12f, 0.12f, 0.13f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
-        // Riattiva lo shader program e associa il VAO prima delle draw call; 
-        // view e projection sono già state inviate prima del loop [Example_17, Example_04, Slide 04.2 - pagina 76]
+        // Riattiva lo shader program e associa il VAO prima delle draw call [Example_03/04, Slide 04.2 - pagina 66-71]
         ourShader.use();
         glBindVertexArray(VAO);
 
         // Gli oggetti standard non usano la texture di Calcifer
         ourShader.setBool("useTexture", false);
 
-        // Pavimento della stanza: parte sempre dalla matrice identità prima di applicare la scala [Example_11, Slide 06 - pagina 7]
+        // Pavimento della stanza: parte dalla matrice identità e applica una trasformazione di scala [Example_11, Slide 06 - pagine 9]
         glm::mat4 model = glm::mat4(1.0f);
         model = glm::scale(model, glm::vec3(6.4f, 7.2f, 1.0f));
         // Invia le uniform tramite i setter della classe Shader (al posto di glGetUniformLocation + glUniformMatrix4fv/glUniform4fv):
         // "transform" è la model matrix che porta il quad dal local space al world space, "ourColor" è la uniform vec4 letta dal fragment shader.
-        // Nel vertex shader: clip = projection * view * transform * vec4(aPos, 1.0) [Example_17 (setMat4 "model"), Slide 05 - Uniforms, Slide 06 - Coordinate Systems]
+        // Nel vertex shader: clip = projection * view * transform * vec4(aPos, 1.0); la sequenza applica le trasformazioni model, view e projection al vertice, portandolo fino al clip space [Example_13, Slide 06 - pagine 34-35]
         ourShader.setMat4("transform", model);
         ourShader.setVec4("ourColor", glm::vec4(0.24f, 0.23f, 0.22f, 1.0f));
-        glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0); // Disegna i 6 indici (2 triangoli) salvati nell'EBO del VAO [Example_04, Slide 04.2 - pagina 84]
+        glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);  // Disegna i 6 indici (2 triangoli) memorizzati nell'EBO associato al VAO [Example_04, Slide 04.2 - pagina 86]
 
-        // Blocchi statici della piantina: trasla al centro del blocco e scala alle sue dimensioni [Example_11, Slide 06 - pagina 10-11]
+        // Blocchi statici della piantina: trasla l'oggetto al centro del blocco e ne scala le dimensioni tramite la model matrix [Example_11, Slide 06 - pagine 8-9]
         for (const auto& block : roomBlocks)
         {
             model = glm::mat4(1.0f);
@@ -344,9 +343,9 @@ int main()
         ourShader.setVec4("ourColor", glm::vec4(0.38f, 0.35f, 0.33f, 1.0f));
         glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 
-        // Calcifer animato con texture: attiva la texture unit 0, associa calciferTexture e abilita useTexture [Example_06, Example_11, Slide 05 - pagina 22, 46, 49]
-        glActiveTexture(GL_TEXTURE0);                   // Attiva Texture Unit 0 [Slide 05 - p. 46]
-        glBindTexture(GL_TEXTURE_2D, calciferTexture);  // Bind texture Calcifer [Slide 05 - p. 49]
+        // Calcifer animato con texture: attiva la texture unit 0, associa calciferTexture e abilita il campionamento della texture nello shader; la scala varia nel tempo tramite una funzione sinusoidale [Slide 05 - pagine 65-76; Exercise #5, Slide 06 - pagina 15]
+        glActiveTexture(GL_TEXTURE0);                   // Attiva la Texture Unit 0 [Slide 05 - pagina 80]
+        glBindTexture(GL_TEXTURE_2D, calciferTexture);  // Associa calciferTexture al target GL_TEXTURE_2D della texture unit attiva [Slide 05 - pagine 65-66]
         ourShader.setBool("useTexture", true);          // Abilita campionamento nello shader
 
         float feedBoost = 1.0f + 0.08f * fedCount;
@@ -361,7 +360,7 @@ int main()
         // Ripristina useTexture a false per i successivi oggetti a tinta unita
         ourShader.setBool("useTexture", false);
 
-        // Oggetti raccoglibili: applica traslazione (con fluttuazione), rotazione su Z nel tempo e scala [Example_11, Example_12, Slide 06 - pagina 14]
+        // Oggetti raccoglibili: applica traslazione, rotazione su Z nel tempo e scala tramite la model matrix; la fluttuazione verticale è calcolata separatamente mediante una funzione sinusoidale nel tempo [Example_11, Slide 06 - pagine 8-9; Example_12, Slide 06 - pagine 12-14; Slide 05 - pagina 21]
         for (size_t i = 0; i < items.size(); i++)
         {
             if (items[i].fedToCalcifer)
@@ -443,12 +442,11 @@ int main()
         glfwPollEvents();
     }
 
-    // optional: de-allocate all resources once they've outlived their purpose [Example_04, Slide 04.2 - pagina 23]
+    // Dealloca VAO e buffer OpenGL quando non sono più necessari
     glDeleteVertexArrays(1, &VAO);
     glDeleteBuffers(1, &VBO);
     glDeleteBuffers(1, &EBO);
-    // Elimina lo shader program tramite l'ID della classe Shader; 
-    // Example_17 non lo fa (lascia pulire al sistema), ma è una buona pratica [Example_04, Slide 04.2 - pagina 23]
+    // Elimina lo shader program tramite il suo ID; operazione di pulizia delle risorse OpenGL
     glDeleteProgram(ourShader.ID);
     glDeleteProgram(textShader.ID);
     glDeleteVertexArrays(1, &textVAO);
@@ -468,7 +466,7 @@ bool tryPickupProximity()
     {
         if (!items[i].collected && !items[i].fedToCalcifer)
         {
-            float dist = glm::length(playerPos - items[i].pos); // Distanza tra vettori [Slide 06]
+            float dist = glm::length(playerPos - items[i].pos); // Calcola la distanza euclidea tra la posizione del giocatore e quella dell'oggetto
             if (dist < 0.6f)
             {
                 carriedItemIndex = static_cast<int>(i);
@@ -486,7 +484,7 @@ bool tryFeedProximity()
 {
     if (carriedItemIndex == -1) return false;
 
-    float distCalcifer = glm::length(playerPos - hearthPos); // Distanza da Calcifer [Slide 06]
+    float distCalcifer = glm::length(playerPos - hearthPos); // Calcola la distanza euclidea tra il giocatore e la posizione di Calcifer
     if (distCalcifer < 0.8f)
     {
         items[carriedItemIndex].fedToCalcifer = true;
@@ -568,7 +566,6 @@ void processInput(GLFWwindow* window)
     }
 
     // Pressione del tasto SPAZIO per raccogliere oggetti o nutrire Calcifer
-    static bool spacePressedLastFrame = false;
     bool spaceDown = (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS);
     if (spaceDown && !spacePressedLastFrame) {
         handleSpaceAction();
@@ -578,10 +575,11 @@ void processInput(GLFWwindow* window)
     // Aggiorna l'evidenziazione dell'oggetto vicino
     updateNearbyItem();
 }
-// glfw: whenever the window size changed (by OS or user resize) this callback function executes [Example_00, Slide 04.2 - pagina 18]
+
+// glfw: whenever the window size changed (by OS or user resize) this callback function executes [Example_00, Slide 04.2 - pagina 17-18]
 void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
-    // Aggiorna il viewport per adattare la trasformazione da NDC a coordinate schermo [Slide 04.2 - pagina 16, 44]
+    // Aggiorna il viewport per adattare la trasformazione da NDC a coordinate schermo [Slide 04.2 - pagina 15-16]
     glViewport(0, 0, width, height);
 }
 
