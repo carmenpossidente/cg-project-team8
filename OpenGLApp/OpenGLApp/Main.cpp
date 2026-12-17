@@ -11,6 +11,12 @@
 #include <iostream>
 #include <vector>
 #include <cmath> // [Example_06]
+#include <map>
+#include <string>
+
+// FreeType per il rendering del testo [Slide 9.3 - Text rendering, FreeType]
+#include <ft2build.h>
+#include FT_FREETYPE_H
 
 void framebuffer_size_callback(GLFWwindow * window, int width, int height);
 void processInput(GLFWwindow* window);
@@ -20,6 +26,11 @@ void handleSpaceAction();
 bool tryPickupProximity();
 bool tryFeedProximity();
 void updateNearbyItem();
+
+// Rendering del testo con FreeType [Slide 9.3 - Text rendering]
+bool initText(const std::string& fontPath);
+void RenderText(Shader& s, const std::string& text, float x, float y, float scale, glm::vec3 color);
+float TextWidth(const std::string& text, float scale);
 
 // Dimensioni finestra in coordinate schermo
 const unsigned int SCR_WIDTH = 800;
@@ -36,6 +47,23 @@ bool spacePressedLastFrame = false;
 
 // Indice dell'oggetto più vicino al giocatore, entro il raggio di interazione (-1 = nessuno)
 int hoveredItemIndex = -1;
+
+// Timer di partita: allo scadere la partita si interrompe e compare "GAME OVER"
+const float GAME_DURATION = 60.0f; // durata della partita in secondi
+float gameStartTime = 0.0f;
+float timeLeft = GAME_DURATION;
+bool gameOver = false;
+bool gameWon = false; // vero quando tutti gli oggetti sono stati dati a Calcifer: il timer si ferma
+
+// Dati di ogni glifo caricato con FreeType [Slide 9.3 - Text rendering, pagina 11]
+struct Character {
+    unsigned int TextureID; // ID handle della texture del glifo
+    glm::ivec2 Size;        // Dimensione del glifo
+    glm::ivec2 Bearing;     // Offset dalla baseline all'angolo in alto a sinistra del glifo
+    unsigned int Advance;   // Distanza orizzontale (in 1/64 pixel) per passare al glifo successivo
+};
+std::map<char, Character> Characters;
+unsigned int textVAO = 0, textVBO = 0;
 
 struct RoomBlock {
     glm::vec2 center;
@@ -146,6 +174,14 @@ int main()
     // I percorsi sono relativi alla working directory dell'eseguibile [Example_17, Slide 05 - Encapsulating Shaders]
     Shader ourShader("shader.vs", "shader.fs");
 
+    // Shader dedicato al testo (text.vs / text.fs) [Slide 9.3 - Text rendering, Shaders]
+    // La proiezione e' ortografica in coordinate schermo (pixel), con origine in basso a sinistra
+    Shader textShader("text.vs", "text.fs");
+    glm::mat4 textProjection = glm::ortho(0.0f, static_cast<float>(SCR_WIDTH), 0.0f, static_cast<float>(SCR_HEIGHT));
+    textShader.use();
+    textShader.setMat4("projection", textProjection);
+    textShader.setInt("text", 0);
+
     // Quad unitario: Posizione (3 float) + Coord. Texture (2 float) [Slide 05 - p. 42] 
     float vertices[] = {
         // Posizioni (x, y, z)      // Coord. Texture (s, t) 
@@ -224,6 +260,16 @@ int main()
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
+    // Carica il font TrueType e genera una texture per ognuno dei primi 128 caratteri ASCII [Slide 9.3 - Text rendering, FreeType]
+    if (!initText("Fonts/BlackOpsOne-Regular.ttf"))
+    {
+        glfwTerminate();
+        return -1;
+    }
+
+    // Il timer parte qui, dopo tutti i caricamenti, subito prima del render loop
+    gameStartTime = static_cast<float>(glfwGetTime());
+
     // render loop: disegna continuamente i frame finché non viene richiesta la chiusura della finestra [Example_00, Example_02, Slide 04.2 - pagina 19]
     while (!glfwWindowShouldClose(window))
     {
@@ -232,6 +278,27 @@ int main()
         float currentFrame = static_cast<float>(glfwGetTime());
         deltaTime = currentFrame - lastFrame;
         lastFrame = currentFrame;
+
+        // Aggiorna il timer: allo scadere la partita termina, se invece tutti gli oggetti sono stati consegnati
+        // si vince e il timer resta fermo all'ultimo valore. In entrambi i casi l'input viene bloccato (vedi processInput)
+        if (!gameOver && !gameWon)
+        {
+            if (fedCount >= static_cast<int>(items.size()))
+            {
+                gameWon = true;
+                std::cout << "HAI VINTO! Tempo rimasto: " << timeLeft << " s" << std::endl;
+            }
+            else
+            {
+                timeLeft = GAME_DURATION - (currentFrame - gameStartTime);
+                if (timeLeft <= 0.0f)
+                {
+                    timeLeft = 0.0f;
+                    gameOver = true;
+                    std::cout << "GAME OVER! Oggetti dati a Calcifer: " << fedCount << "/" << items.size() << std::endl;
+                }
+            }
+        }
 
         // input [Example_02]
         processInput(window);
@@ -334,6 +401,43 @@ int main()
         ourShader.setVec4("ourColor", glm::vec4(0.25f, 0.70f, 0.95f, 1.0f));
         glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 
+        // Fine partita (game over o vittoria): velo scuro semitrasparente su tutta la scena (ourShader e VAO del quad sono ancora attivi)
+        if (gameOver || gameWon)
+        {
+            model = glm::mat4(1.0f);
+            model = glm::scale(model, glm::vec3(2.0f * WORLD_HALF_W + 1.0f, 2.0f * WORLD_HALF_H + 1.0f, 1.0f));
+            ourShader.setMat4("transform", model);
+            ourShader.setVec4("ourColor", glm::vec4(0.0f, 0.0f, 0.0f, 0.65f));
+            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+        }
+
+        // HUD: timer in alto a sinistra, rosso negli ultimi 10 secondi [Slide 9.3 - Text rendering, Render line of text]
+        const float screenH = static_cast<float>(SCR_HEIGHT);
+        const float screenW = static_cast<float>(SCR_WIDTH);
+        glm::vec3 timerColor = gameWon ? glm::vec3(0.35f, 0.90f, 0.35f) : (timeLeft <= 10.0f) ? glm::vec3(1.0f, 0.25f, 0.20f) : glm::vec3(1.0f);
+        RenderText(textShader, "Tempo: " + std::to_string(static_cast<int>(std::ceil(timeLeft))), 20.0f, screenH - 45.0f, 0.8f, timerColor);
+
+        if (gameOver)
+        {
+            const std::string title = "GAME OVER";
+            const std::string score = "Calcifer ha ricevuto " + std::to_string(fedCount) + "/" + std::to_string(items.size()) + " oggetti";
+            const std::string hint = "Premi ESC per uscire";
+
+            RenderText(textShader, title, (screenW - TextWidth(title, 2.5f)) * 0.5f, screenH * 0.5f, 2.5f, glm::vec3(0.95f, 0.25f, 0.20f));
+            RenderText(textShader, score, (screenW - TextWidth(score, 0.8f)) * 0.5f, screenH * 0.5f - 55.0f, 0.8f, glm::vec3(1.0f, 0.72f, 0.20f));
+            RenderText(textShader, hint, (screenW - TextWidth(hint, 0.6f)) * 0.5f, screenH * 0.5f - 95.0f, 0.6f, glm::vec3(0.8f));
+        }
+        else if (gameWon)
+        {
+            const std::string title = "HAI VINTO!";
+            const std::string info = "Calcifer e' sazio! Tempo rimasto: " + std::to_string(static_cast<int>(std::ceil(timeLeft))) + " s";
+            const std::string hint = "Premi ESC per uscire";
+
+            RenderText(textShader, title, (screenW - TextWidth(title, 2.5f)) * 0.5f, screenH * 0.5f, 2.5f, glm::vec3(0.35f, 0.90f, 0.35f));
+            RenderText(textShader, info, (screenW - TextWidth(info, 0.8f)) * 0.5f, screenH * 0.5f - 55.0f, 0.8f, glm::vec3(1.0f, 0.72f, 0.20f));
+            RenderText(textShader, hint, (screenW - TextWidth(hint, 0.6f)) * 0.5f, screenH * 0.5f - 95.0f, 0.6f, glm::vec3(0.8f));
+        }
+
         // glfw: swap buffers per evitare flickering (double buffer) e poll events per elaborare gli eventi di input [Example_00, Slide 04.2 - pagina 21-22]
         glfwSwapBuffers(window);
         glfwPollEvents();
@@ -346,6 +450,9 @@ int main()
     // Elimina lo shader program tramite l'ID della classe Shader; 
     // Example_17 non lo fa (lascia pulire al sistema), ma è una buona pratica [Example_04, Slide 04.2 - pagina 23]
     glDeleteProgram(ourShader.ID);
+    glDeleteProgram(textShader.ID);
+    glDeleteVertexArrays(1, &textVAO);
+    glDeleteBuffers(1, &textVBO);
 
     // glfw: terminate, clearing all previously allocated GLFW resources [Example_00, Slide 04.2 - pagina 23]
     glfwTerminate();
@@ -431,6 +538,10 @@ void processInput(GLFWwindow* window)
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
         glfwSetWindowShouldClose(window, true);
 
+    // A partita finita (timer scaduto o vittoria) resta attivo solo ESC: niente movimento, niente raccolta/consegna oggetti
+    if (gameOver || gameWon)
+        return;
+
     // 1. Calcolo direzione dai tasti WASD
     glm::vec2 moveDir(0.0f);
     if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) moveDir.y += 1.0f;
@@ -472,4 +583,125 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
     // Aggiorna il viewport per adattare la trasformazione da NDC a coordinate schermo [Slide 04.2 - pagina 16, 44]
     glViewport(0, 0, width, height);
+}
+
+// Carica il font con FreeType e genera una texture GL_RED per ogni carattere ASCII [Slide 9.3 - Text rendering, FreeType, pagine 7-17]
+bool initText(const std::string& fontPath)
+{
+    FT_Library ft;
+    if (FT_Init_FreeType(&ft))
+    {
+        std::cout << "ERROR::FREETYPE: Could not init FreeType Library" << std::endl;
+        return false;
+    }
+
+    FT_Face face;
+    if (FT_New_Face(ft, fontPath.c_str(), 0, &face))
+    {
+        std::cout << "ERROR::FREETYPE: Failed to load font: " << fontPath << std::endl;
+        FT_Done_FreeType(ft);
+        return false;
+    }
+
+    FT_Set_Pixel_Sizes(face, 0, 48); // larghezza 0 = calcolata dall'altezza
+
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1); // le bitmap sono a 1 byte per pixel: disabilita l'allineamento a 4 byte
+    for (unsigned char c = 0; c < 128; c++)
+    {
+        if (FT_Load_Char(face, c, FT_LOAD_RENDER))
+        {
+            std::cout << "ERROR::FREETYTPE: Failed to load Glyph" << std::endl;
+            continue;
+        }
+
+        unsigned int texture;
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, face->glyph->bitmap.width, face->glyph->bitmap.rows, 0, GL_RED, GL_UNSIGNED_BYTE, face->glyph->bitmap.buffer);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+        Character character = {
+            texture,
+            glm::ivec2(face->glyph->bitmap.width, face->glyph->bitmap.rows),
+            glm::ivec2(face->glyph->bitmap_left, face->glyph->bitmap_top),
+            static_cast<unsigned int>(face->glyph->advance.x)
+        };
+        Characters.insert(std::pair<char, Character>(c, character));
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    FT_Done_Face(face);
+    FT_Done_FreeType(ft);
+
+    // VAO/VBO dinamici per il quad di ogni carattere: 6 vertici x (2 pos + 2 tex) float [Slide 9.3 - Text rendering, pagina 17]
+    glGenVertexArrays(1, &textVAO);
+    glGenBuffers(1, &textVBO);
+    glBindVertexArray(textVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, textVBO);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 6 * 4, NULL, GL_DYNAMIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), 0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+    return true;
+}
+
+// Larghezza in pixel di una stringa: serve per centrarla sullo schermo
+float TextWidth(const std::string& text, float scale)
+{
+    float w = 0.0f;
+    for (char c : text)
+    {
+        auto it = Characters.find(c);
+        if (it != Characters.end())
+            w += (it->second.Advance >> 6) * scale; // advance e' in 1/64 di pixel
+    }
+    return w;
+}
+
+// Disegna una stringa con un quad texturizzato per carattere [Slide 9.3 - Text rendering, Render line of text]
+// (x, y) e' l'origine della prima lettera sulla baseline, in pixel dal basso a sinistra
+void RenderText(Shader& s, const std::string& text, float x, float y, float scale, glm::vec3 color)
+{
+    s.use();
+    s.setVec3("textColor", color);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(textVAO);
+
+    for (char c : text)
+    {
+        auto it = Characters.find(c);
+        if (it == Characters.end())
+            continue;
+        const Character& ch = it->second;
+
+        float xpos = x + ch.Bearing.x * scale;
+        float ypos = y - (ch.Size.y - ch.Bearing.y) * scale; // i glifi come 'g' o 'p' scendono sotto la baseline
+        float w = ch.Size.x * scale;
+        float h = ch.Size.y * scale;
+
+        // 6 vertici (2 triangoli) che formano il quad del carattere: <pos.x, pos.y, tex.s, tex.t>
+        float quad[6][4] = {
+            { xpos,     ypos + h, 0.0f, 0.0f },
+            { xpos,     ypos,     0.0f, 1.0f },
+            { xpos + w, ypos,     1.0f, 1.0f },
+
+            { xpos,     ypos + h, 0.0f, 0.0f },
+            { xpos + w, ypos,     1.0f, 1.0f },
+            { xpos + w, ypos + h, 1.0f, 0.0f }
+        };
+
+        glBindTexture(GL_TEXTURE_2D, ch.TextureID);
+        glBindBuffer(GL_ARRAY_BUFFER, textVBO);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+
+        x += (ch.Advance >> 6) * scale; // avanza verso il glifo successivo (1/64 pixel -> pixel)
+    }
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
 }
