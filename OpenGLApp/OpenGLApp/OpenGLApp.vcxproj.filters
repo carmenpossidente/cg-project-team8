@@ -43,6 +43,12 @@
     <None Include="shader.fs">
       <Filter>File di origine</Filter>
     </None>
+    <None Include="lighting.fs">
+      <Filter>File di origine</Filter>
+    </None>
+    <None Include="lighting.vs">
+      <Filter>File di origine</Filter>
+    </None>
   </ItemGroup>
   <ItemGroup>
     <Image Include="calcifer.png">

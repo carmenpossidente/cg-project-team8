@@ -149,6 +149,8 @@
     <ClInclude Include="stb_image.h" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="lighting.fs" />
+    <None Include="lighting.vs" />
     <None Include="shader.fs" />
     <None Include="shader.vs" />
   </ItemGroup>

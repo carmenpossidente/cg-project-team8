@@ -19,7 +19,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
-void framebuffer_size_callback(GLFWwindow * window, int width, int height);
+void framebuffer_size_callback(GLFWwindow* window, int width, int height);
 void processInput(GLFWwindow* window);
 
 // Funzioni di interazione per prossimità (World Space) 
@@ -173,6 +173,9 @@ int main()
     // Crea lo shader program a partire dai file esterni shader.vs e shader.fs tramite il costruttore della classe Shader [Example_08, Slide 05 - pagine 35-42]
     Shader ourShader("shader.vs", "shader.fs");
 
+    // Shader dedicato agli oggetti illuminati; gli oggetti emissivi o non illuminati usano ourShader [Slide 9.1 - pagine 4-9]
+    Shader lightingShader("lighting.vs", "lighting.fs");
+
     // Shader dedicato al testo (text.vs / text.fs) [Slide 9.3 - Text rendering, Shaders]
     // La proiezione e' ortografica in coordinate schermo (pixel), con origine in basso a sinistra
     Shader textShader("text.vs", "text.fs");
@@ -181,13 +184,14 @@ int main()
     textShader.setMat4("projection", textProjection);
     textShader.setInt("text", 0);
 
-    // Quad unitario: Posizione (3 float) + Coordinate Texture (2 float) [Slide 05, p. 70]
+    // Quad unitario: Posizione (3 float) + Coordinate Texture (2 float) + Normale (3 float) [Slide 05, p. 70]
+    // La normale (0,0,1) è uguale per tutti i vertici perché il quad giace sul piano XY [Slide 9.1 - pagine 16-18]
     float vertices[] = {
-        // Posizioni (x, y, z)      // Coord. Texture (s, t) 
-        0.5f, 0.5f, 0.0f,           1.0f, 1.0f, // In alto a destra 
-        0.5f, -0.5f, 0.0f,          1.0f, 0.0f, // In basso a destra 
-        -0.5f, -0.5f, 0.0f,         0.0f, 0.0f, // In basso a sinistra 
-        -0.5f, 0.5f, 0.0f,          0.0f, 1.0f  // In alto a sinistra 
+        // Posizioni (x, y, z)      // Coord. Texture (s, t)    // [LIGHTING] Normale (x, y, z)
+        0.5f, 0.5f, 0.0f,           1.0f, 1.0f,                 0.0f, 0.0f, 1.0f, // In alto a destra 
+        0.5f, -0.5f, 0.0f,          1.0f, 0.0f,                 0.0f, 0.0f, 1.0f, // In basso a destra 
+        -0.5f, -0.5f, 0.0f,         0.0f, 0.0f,                 0.0f, 0.0f, 1.0f, // In basso a sinistra 
+        -0.5f, 0.5f, 0.0f,          0.0f, 1.0f,                 0.0f, 0.0f, 1.0f  // In alto a sinistra 
     };
 
     unsigned int indices[] = { // note that we start from 0! [Example_04]
@@ -208,13 +212,18 @@ int main()
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);  // Copia gli indici nel target GL_ELEMENT_ARRAY_BUFFER, associato al VAO corrente [Example_04, Slide 04.2 - pagina 83]
 
-    // Attributo 0: posizione (3 float), con stride di 5 float e offset 0, secondo il layout dei vertici utilizzato [Slide 04.2 - pagina 66-69; Slide 05 - pagina 70-72]
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
+    // Attributo 0: posizione (3 float). [LIGHTING] Lo stride passa da 5 a 8 float, perche' ogni vertice ora contiene anche la normale [Slide 9.1 - pagina 19; Slide 04.2 - pagina 66-69; Slide 05 - pagina 70-72]
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(0);
 
-    // Attributo 1: coordinate texture (2 float), con stride di 5 float e offset di 3 float; layout semplificato rispetto all'esempio della slide, che include anche il colore [Slide 05 - pagina 70-72] 
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
+    // Attributo 1: coordinate texture (2 float), offset di 3 float. Stride aggiornato a 8 float per lo stesso motivo [Slide 9.1 - pagina 19; Slide 05 - pagina 70-72] 
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(3 * sizeof(float)));
     glEnableVertexAttribArray(1);
+
+    // Attributo 2: normale (3 float), offset di 5 float (3 di posizione + 2 di texture).
+    // Utilizzato da lighting.vs; non influisce sugli oggetti disegnati con ourShader [Slide 9.1 - pagine 18-19]
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(5 * sizeof(float)));
+    glEnableVertexAttribArray(2);
 
     // Proiezione ortografica con frustum box per la vista dall'alto e view identità (camera zenitale fissa) [Slide 06 - pagina 25]
     glm::mat4 projection = glm::ortho(-WORLD_HALF_W, WORLD_HALF_W, -WORLD_HALF_H, WORLD_HALF_H, -1.0f, 1.0f);
@@ -227,6 +236,23 @@ int main()
     ourShader.use();
     ourShader.setMat4("projection", projection);
     ourShader.setMat4("view", view);
+
+    // Stesse matrici anche per lightingShader
+    lightingShader.use();
+    lightingShader.setMat4("projection", projection);
+    lightingShader.setMat4("view", view);
+
+    // Disegna un quad illuminato: imposta model e le proprieta' del materiale, poi lancia la draw call.
+    // Il materiale ha un colore per ognuna delle 3 componenti di Phong e la shininess [Slide 9.1 - pagine 37-38, 42].
+    auto drawLitQuad = [&](const glm::mat4& modelMat, const glm::vec3& color, float specularStrength, float shininess)
+        {
+            lightingShader.setMat4("model", modelMat);
+            lightingShader.setVec3("material.ambient", color);
+            lightingShader.setVec3("material.diffuse", color);
+            lightingShader.setVec3("material.specular", glm::vec3(specularStrength));
+            lightingShader.setFloat("material.shininess", shininess);
+            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+        };
 
     // Capovolge verticalmente l'immagine caricata per adattarla alla convenzione delle coordinate texture [Slide 05 - pagina 87]
     stbi_set_flip_vertically_on_load(true);
@@ -307,49 +333,69 @@ int main()
         glClearColor(0.12f, 0.12f, 0.13f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
-        // Riattiva lo shader program e associa il VAO prima delle draw call [Example_03/04, Slide 04.2 - pagina 66-71]
-        ourShader.use();
+        // Calcola pulsazione e incremento dell'intensità della luce in base agli oggetti consegnati
+        // La pulsazione e' una funzione sinusoidale nel tempo [Slide 05 - pagina 21]
+        float feedBoost = 1.0f + 0.08f * fedCount;
+        float pulse = 1.0f + 0.14f * sin(currentFrame * 5.0f);
+
+        // Posiziona la luce sopra Calcifer, lungo l'asse Z [Slide 9.1 - pagine 4, 10, 21-24]
+        glm::vec3 lightPos(hearthPos.x, hearthPos.y, 0.8f);
+
+        // Colore caldo (arancione chiaro) coerente con una fiamma
+        glm::vec3 lightColor(1.0f, 0.75f, 0.5f);
+
+        // Intensita' variabile nel tempo: la luce pulsa insieme a Calcifer e cresce con gli oggetti consegnati [Slide 9.1 - pagina 49]
+        float lightIntensity = pulse * feedBoost;
+
+        // Imposta le proprietà della luce tramite le uniform della struct Light [Slide 9.1 - pagine 45-47]
+        lightingShader.use();
+        lightingShader.setVec3("light.position", lightPos);                          // [Slide 9.1 - pagina 21]
+        lightingShader.setVec3("light.ambient", 0.4f * lightColor);                  // [Slide 9.1 - pagina 47]
+        lightingShader.setVec3("light.diffuse", 2.2f * lightColor * lightIntensity); // [Slide 9.1 - pagina 47]
+        lightingShader.setVec3("light.specular", 0.8f * lightColor * lightIntensity);// [Slide 9.1 - pagina 47]
+        // Coefficienti di attenuazione (LearnOpenGL "Light casters", linkato a pagina 50) riducono l'intensità della luce con la distanza
+        lightingShader.setFloat("light.constant", 1.0f);
+        lightingShader.setFloat("light.linear", 0.14f);
+        lightingShader.setFloat("light.quadratic", 0.07f);
+
+        // Associa il VAO contenente anche le normali dei vertici
         glBindVertexArray(VAO);
 
-        // Gli oggetti standard non usano la texture di Calcifer
-        ourShader.setBool("useTexture", false);
-
-        // Pavimento della stanza: parte dalla matrice identità e applica una trasformazione di scala [Example_11, Slide 06 - pagine 9]
+        // Disegna il pavimento con il materiale impostato [Example_11, Slide 06 - pagine 9].
+        // Specular quasi nullo e shininess bassa (superficie opaca)
         glm::mat4 model = glm::mat4(1.0f);
         model = glm::scale(model, glm::vec3(6.4f, 7.2f, 1.0f));
-        // Invia le uniform tramite i setter della classe Shader (al posto di glGetUniformLocation + glUniformMatrix4fv/glUniform4fv):
-        // "transform" è la model matrix che porta il quad dal local space al world space, "ourColor" è la uniform vec4 letta dal fragment shader.
-        // Nel vertex shader: clip = projection * view * transform * vec4(aPos, 1.0); la sequenza applica le trasformazioni model, view e projection al vertice, portandolo fino al clip space [Example_13, Slide 06 - pagine 34-35]
-        ourShader.setMat4("transform", model);
-        ourShader.setVec4("ourColor", glm::vec4(0.24f, 0.23f, 0.22f, 1.0f));
-        glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);  // Disegna i 6 indici (2 triangoli) memorizzati nell'EBO associato al VAO [Example_04, Slide 04.2 - pagina 86]
+        // Nel vertex shader: clip = projection * view * model * vec4(aPos, 1.0); la sequenza applica le trasformazioni model, view e projection al vertice, portandolo fino al clip space [Example_13, Slide 06 - pagine 34-35]
+        drawLitQuad(model, glm::vec3(0.24f, 0.23f, 0.22f), 0.05f, 8.0f);
 
         // Blocchi statici della piantina: trasla l'oggetto al centro del blocco e ne scala le dimensioni tramite la model matrix [Example_11, Slide 06 - pagine 8-9]
+        // Il colore del blocco viene utilizzato come colore del materiale
         for (const auto& block : roomBlocks)
         {
             model = glm::mat4(1.0f);
             model = glm::translate(model, glm::vec3(block.center.x, block.center.y, 0.0f));
             model = glm::scale(model, glm::vec3(block.size.x, block.size.y, 1.0f));
-            ourShader.setMat4("transform", model);
-            ourShader.setVec4("ourColor", block.color);
-            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+            drawLitQuad(model, glm::vec3(block.color), 0.15f, 16.0f);
         }
 
-        // Placeholder del caminetto/sfera in alto a sinistra
+        // Placeholder del caminetto/sfera in alto a sinistra (illuminato come il resto: e' il punto piu' vicino alla luce)
         model = glm::mat4(1.0f);
         model = glm::translate(model, glm::vec3(hearthPos.x, hearthPos.y, 0.0f));
         model = glm::scale(model, glm::vec3(hearthSize, hearthSize, 1.0f));
-        ourShader.setMat4("transform", model);
-        ourShader.setVec4("ourColor", glm::vec4(0.38f, 0.35f, 0.33f, 1.0f));
-        glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+        drawLitQuad(model, glm::vec3(0.38f, 0.35f, 0.33f), 0.3f, 32.0f);
+
+        // Torna a ourShader per disegnare gli oggetti non illuminati.
+        // Il VAO e' lo stesso, quindi non va ricollegato [Slide 9.1 - pagine 6-9]
+        ourShader.use();
+
+        // Gli oggetti standard non usano la texture di Calcifer
+        ourShader.setBool("useTexture", false);
 
         // Calcifer animato con texture: attiva la texture unit 0, associa calciferTexture e abilita il campionamento della texture nello shader; la scala varia nel tempo tramite una funzione sinusoidale [Slide 05 - pagine 65-76; Exercise #5, Slide 06 - pagina 15]
         glActiveTexture(GL_TEXTURE0);                   // Attiva la Texture Unit 0 [Slide 05 - pagina 80]
         glBindTexture(GL_TEXTURE_2D, calciferTexture);  // Associa calciferTexture al target GL_TEXTURE_2D della texture unit attiva [Slide 05 - pagine 65-66]
         ourShader.setBool("useTexture", true);          // Abilita campionamento nello shader
 
-        float feedBoost = 1.0f + 0.08f * fedCount;
-        float pulse = 1.0f + 0.14f * sin(currentFrame * 5.0f);
         model = glm::mat4(1.0f);
         model = glm::translate(model, glm::vec3(hearthPos.x, hearthPos.y, 0.0f));
         model = glm::scale(model, glm::vec3(calciferBaseSize * pulse * feedBoost, calciferBaseSize * pulse * feedBoost, 1.0f));
@@ -360,7 +406,11 @@ int main()
         // Ripristina useTexture a false per i successivi oggetti a tinta unita
         ourShader.setBool("useTexture", false);
 
-        // Oggetti raccoglibili: applica traslazione, rotazione su Z nel tempo e scala tramite la model matrix; la fluttuazione verticale è calcolata separatamente mediante una funzione sinusoidale nel tempo [Example_11, Slide 06 - pagine 8-9; Example_12, Slide 06 - pagine 12-14; Slide 05 - pagina 21]
+        // Oggetti raccoglibili: applica traslazione, rotazione su Z nel tempo e scala tramite la model matrix; 
+        // la fluttuazione verticale è calcolata separatamente mediante una funzione sinusoidale nel tempo [Example_11, Slide 06 - pagine 8-9; Slide 05 - pagina 21]
+        // Gli oggetti raccoglibili ora ricevono la luce di Calcifer
+        lightingShader.use();
+
         for (size_t i = 0; i < items.size(); i++)
         {
             if (items[i].fedToCalcifer)
@@ -378,7 +428,6 @@ int main()
             }
             else if (static_cast<int>(i) == hoveredItemIndex)
             {
-                // Evidenzia l'oggetto vicino al giocatore con una scala maggiore e un colore più chiaro
                 scaleMult = 1.35f;
                 itemColor = glm::vec4(1.0f, 0.95f, 0.6f, 1.0f);
             }
@@ -387,10 +436,13 @@ int main()
             model = glm::translate(model, glm::vec3(drawPos.x, drawPos.y + floatOffset, 0.0f));
             model = glm::rotate(model, currentFrame * 2.0f + items[i].phase, glm::vec3(0.0f, 0.0f, 1.0f));
             model = glm::scale(model, glm::vec3(items[i].baseScale * scaleMult, items[i].baseScale * scaleMult, 1.0f));
-            ourShader.setMat4("transform", model);
-            ourShader.setVec4("ourColor", itemColor);
-            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+
+            // Imposta il materiale dell'oggetto tramite le uniform della struct Material [Slide 9.1 - pagina 42]
+            drawLitQuad(model, glm::vec3(itemColor), 0.5f, 32.0f);
         }
+
+        // Si torna allo shader senza illuminazione per il giocatore e il resto
+        ourShader.use();
 
         // Giocatore nello spazio
         model = glm::mat4(1.0f);
@@ -448,6 +500,7 @@ int main()
     glDeleteBuffers(1, &EBO);
     // Elimina lo shader program tramite il suo ID; operazione di pulizia delle risorse OpenGL
     glDeleteProgram(ourShader.ID);
+    glDeleteProgram(lightingShader.ID); // Libera il programma shader
     glDeleteProgram(textShader.ID);
     glDeleteVertexArrays(1, &textVAO);
     glDeleteBuffers(1, &textVBO);
