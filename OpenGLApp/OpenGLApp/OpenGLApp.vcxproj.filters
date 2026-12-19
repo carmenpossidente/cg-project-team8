@@ -49,6 +49,12 @@
     <None Include="lighting.vs">
       <Filter>File di origine</Filter>
     </None>
+    <None Include="model.fs">
+      <Filter>File di origine</Filter>
+    </None>
+    <None Include="model.vs">
+      <Filter>File di origine</Filter>
+    </None>
   </ItemGroup>
   <ItemGroup>
     <Image Include="calcifer.png">
