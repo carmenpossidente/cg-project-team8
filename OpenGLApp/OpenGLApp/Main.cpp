@@ -287,7 +287,7 @@ int main()
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     // Carica il font TrueType e genera una texture per ognuno dei primi 128 caratteri ASCII [Slide 9.3 - Text rendering, FreeType]
-    if (!initText("Fonts/BlackOpsOne-Regular.ttf"))
+    if (!initText("Fonts/BlackOpsOne-Regular.ttf")) 
     {
         glfwTerminate();
         return -1;
