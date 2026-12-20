@@ -22,6 +22,9 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
+// irrKlang per musica di sottofondo ed effetti sonori [Slide 9.3 - Sounds, pagina 21]
+#include <irrKlang.h>
+
 void framebuffer_size_callback(GLFWwindow* window, int width, int height);
 void processInput(GLFWwindow* window);
 
@@ -58,6 +61,14 @@ float gameStartTime = 0.0f;
 float timeLeft = GAME_DURATION;
 bool gameOver = false;
 bool gameWon = false; // vero quando tutti gli oggetti sono stati dati a Calcifer: il timer si ferma
+
+// Motore audio globale irrKlang e percorsi dei file audio [Slide 9.3 - Sounds, pagine 21-22]
+irrklang::ISoundEngine* soundEngine = nullptr;
+const char* AUDIO_BGM = "resources/audio/Merry_Go_Round_of_Life.mp3";      // Musica di sottofondo (loop)
+const char* AUDIO_PICKUP = "resources/audio/drop_select_006.ogg";   // Raccolta oggetto
+const char* AUDIO_DEPOSIT = "resources/audio/flames.mp3";  // Deposito oggetto a Calcifer
+const char* AUDIO_VICTORY = "resources/audio/Victory.mp3";  // Effetto vittoria
+const char* AUDIO_GAMEOVER = "resources/audio/GameOver.mp3"; // Effetto sconfitta
 
 // Dati di ogni glifo caricato con FreeType [Slide 9.3 - Text rendering, pagina 11]
 struct Character {
@@ -256,7 +267,7 @@ int main()
             glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
         };
 
-    // Caricamento modello 3D esportato da Blender (sostituisci il percorso con il nome reale del tuo .obj) [Slide 9.2 - pagina 38]
+    // Caricamento modello 3D esportato da Blender [Slide 9.2 - pagina 38]
     stbi_set_flip_vertically_on_load(false); // Assimp applica gia' aiProcess_FlipUVs
     Model customItemModel("resources/formaggio/Groviera.obj");
 
@@ -298,6 +309,18 @@ int main()
         return -1;
     }
 
+    // Avvio motore audio irrKlang e musica di sottofondo in loop [Slide 9.3 - Sounds, pagina 21]
+    soundEngine = irrklang::createIrrKlangDevice();
+    if (!soundEngine)
+    {
+        std::cout << "ERROR::IRRKLANG: Impossibile avviare il motore audio" << std::endl;
+    }
+    else
+    {
+        // Secondo parametro = true per riproduzione in loop continuo [Slide 9.3 - Sounds, pagina 21]
+        soundEngine->play2D(AUDIO_BGM, true);
+    }
+
     // Il timer parte subito prima del render loop
     gameStartTime = static_cast<float>(glfwGetTime());
 
@@ -314,6 +337,11 @@ int main()
             if (fedCount >= static_cast<int>(items.size()))
             {
                 gameWon = true;
+                if (soundEngine)
+                {
+                    soundEngine->stopAllSounds();              // Ferma la musica di sottofondo
+                    soundEngine->play2D(AUDIO_VICTORY, false); // Riproduzione singola [Slide 9.3 - pagina 22]
+                }
                 std::cout << "HAI VINTO! Tempo rimasto: " << timeLeft << " s" << std::endl;
             }
             else
@@ -323,6 +351,11 @@ int main()
                 {
                     timeLeft = 0.0f;
                     gameOver = true;
+                    if (soundEngine)
+                    {
+                        soundEngine->stopAllSounds();               // Ferma la musica di sottofondo
+                        soundEngine->play2D(AUDIO_GAMEOVER, false); // Riproduzione singola [Slide 9.3 - pagina 22]
+                    }
                     std::cout << "GAME OVER! Oggetti dati a Calcifer: " << fedCount << "/" << items.size() << std::endl;
                 }
             }
@@ -513,7 +546,7 @@ int main()
         glfwPollEvents();
     }
 
-    // Pulizia risorse OpenGL e GLFW
+    // Pulizia risorse OpenGL, irrKlang e GLFW
     glDeleteVertexArrays(1, &VAO);
     glDeleteBuffers(1, &VBO);
     glDeleteBuffers(1, &EBO);
@@ -523,6 +556,10 @@ int main()
     glDeleteProgram(textShader.ID);
     glDeleteVertexArrays(1, &textVAO);
     glDeleteBuffers(1, &textVBO);
+
+    // Elimina il dispositivo irrKlang creato con createIrrKlangDevice() [Slide 9.3 - Sounds, pagina 22]
+    if (soundEngine)
+        soundEngine->drop();
 
     glfwTerminate();
     return 0;
@@ -542,6 +579,11 @@ bool tryPickupProximity()
             {
                 carriedItemIndex = static_cast<int>(i);
                 items[i].collected = true;
+
+                // Effetto sonoro raccolta oggetto (riproduzione singola) [Slide 9.3 - Sounds, pagina 22]
+                if (soundEngine)
+                    soundEngine->play2D(AUDIO_PICKUP, false);
+
                 std::cout << "Raccolto oggetto #" << i << std::endl;
                 return true;
             }
@@ -561,6 +603,11 @@ bool tryFeedProximity()
         items[carriedItemIndex].fedToCalcifer = true;
         carriedItemIndex = -1;
         fedCount++;
+
+        // Effetto sonoro deposito a Calcifer (saltato sull'ultimo oggetto per lasciare spazio al suono di vittoria) [Slide 9.3 - Sounds, pagina 22]
+        if (soundEngine && fedCount < static_cast<int>(items.size()))
+            soundEngine->play2D(AUDIO_DEPOSIT, false);
+
         std::cout << "Calcifer nutrito! (" << fedCount << "/" << items.size() << ")" << std::endl;
         return true;
     }
