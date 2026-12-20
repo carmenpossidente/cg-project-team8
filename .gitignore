@@ -1,9 +1,13 @@
+# ---------------------------------------------------------------
+# Cartelle generate da Visual Studio (solo quelle del nostro progetto)
+# ---------------------------------------------------------------
 .vs/
-x64/
-x86/
-Debug/
-Release/
-objs/
+OpenGLApp/x64/
+OpenGLApp/x86/
+OpenGLApp/OpenGLApp/x64/
+OpenGLApp/OpenGLApp/x86/
+
+# File temporanei / cache di Visual Studio
 *.user
 *.userosscache
 *.sln.docstates
@@ -14,13 +18,32 @@ objs/
 *.cachefile
 *.VC.db
 *.VC.VC.opendb
-*.obj
-*.o
-*.ilk
-*.pdb
-*.exp
-*.lib
-*.exe
-*.dll
+*.ipch
+
+# ---------------------------------------------------------------
+# FreeType: della cartella di build teniamo SOLO
+#   objs/x64/Debug/freetype.lib   (serve al linker)
+#   objs/x64/Debug/freetype.dll   (serve a runtime)
+# tutto il resto e' spazzatura di compilazione
+# ---------------------------------------------------------------
+FreeType/freetype-2.14.3/objs/*
+!FreeType/freetype-2.14.3/objs/README
+!FreeType/freetype-2.14.3/objs/x64/
+FreeType/freetype-2.14.3/objs/x64/*
+!FreeType/freetype-2.14.3/objs/x64/Debug/
+FreeType/freetype-2.14.3/objs/x64/Debug/*
+!FreeType/freetype-2.14.3/objs/x64/Debug/freetype.lib
+!FreeType/freetype-2.14.3/objs/x64/Debug/freetype.dll
+FreeType/freetype-demos/
+
+# ---------------------------------------------------------------
+# Opzionale: installer del runtime VC++ (24 MB), non serve per compilare
+# ---------------------------------------------------------------
+Assimp/stub/
+
+# Sistema operativo
 .DS_Store
 Thumbs.db
+
+# NOTA: niente regole globali su *.lib, *.dll, *.obj, *.exe, x64/, Debug/:
+# colpirebbero anche le dipendenze (Assimp/lib/x64, resources/*.obj, ...)
