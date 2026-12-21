@@ -120,7 +120,9 @@
     </Link>
     <PostBuildEvent>
       <Command>xcopy /y /d "$(SolutionDir)..\Assimp\bin\x64\assimp-vc143-mt.dll" "$(OutDir)"
-xcopy /y /d "$(SolutionDir)..\FreeType\freetype-2.14.3\objs\x64\Debug\freetype.dll" "$(OutDir)"</Command>
+xcopy /y /d "$(SolutionDir)..\FreeType\freetype-2.14.3\objs\x64\Debug\freetype.dll" "$(OutDir)"
+xcopy /y /d "$(SolutionDir)..\irrKlang-64bit-1.6.0\bin\winx64-visualStudio\irrKlang.dll" "$(OutDir)"
+xcopy /y /d "$(SolutionDir)..\irrKlang-64bit-1.6.0\bin\winx64-visualStudio\ikpMP3.dll" "$(OutDir)"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
